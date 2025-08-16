@@ -1,0 +1,252 @@
+// Prisma schema for insurance consultancy backend
+// datasource and generator
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum UserRole {
+  ADMIN
+  AGENT
+  ANALYST
+  OPERATIONS
+}
+
+enum LeadSource {
+  WEBSITE
+  REFERRAL
+  PHONE
+  WHATSAPP
+  SOCIAL
+  PARTNER
+  OTHER
+}
+
+enum QuoteStatus {
+  NEW
+  IN_REVIEW
+  PRICED
+  SENT
+  WON
+  LOST
+  ARCHIVED
+}
+
+enum PolicyStatus {
+  ACTIVE
+  LAPSED
+  CANCELLED
+  EXPIRED
+  PENDING_ISSUE
+}
+
+enum ClaimStatus {
+  OPEN
+  UNDER_ASSESSMENT
+  PENDING_DOCS
+  APPROVED
+  REJECTED
+  SETTLED
+}
+
+enum Channel {
+  EMAIL
+  SMS
+  WHATSAPP
+  PHONE
+  WEB
+}
+
+model User {
+  id            String     @id @default(cuid())
+  email         String     @unique
+  phone         String?    @unique
+  passwordHash  String
+  firstName     String
+  lastName      String
+  role          UserRole   @default(AGENT)
+  isActive      Boolean    @default(true)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+  assignedLeads Lead[]     @relation("LeadAssignee")
+  notesAuthored LeadNote[] @relation("LeadNoteAuthor")
+  auditLogs     AuditLog[] @relation("AuditLogActor")
+}
+
+model Product {
+  id           String        @id @default(cuid())
+  slug         String        @unique
+  name         String
+  category     String
+  description  String?
+  minPremium   Decimal?      @db.Decimal(12, 2)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  productRates ProductRate[]
+  leads        Lead[]
+  quotes       Quote[]
+  policies     Policy[]
+}
+
+model Insurer {
+  id           String        @id @default(cuid())
+  name         String        @unique
+  code         String?       @unique
+  website      String?
+  contacts     Json?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  productRates ProductRate[]
+  quotes       Quote[]
+  policies     Policy[]
+}
+
+model ProductRate {
+  id        String   @id @default(cuid())
+  productId String
+  insurerId String
+  basis     String
+  rate      Decimal  @db.Decimal(8, 4)
+  meta      Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  product   Product  @relation(fields: [productId], references: [id])
+  insurer   Insurer  @relation(fields: [insurerId], references: [id])
+
+  @@unique([productId, insurerId])
+}
+
+model Lead {
+  id         String     @id @default(cuid())
+  source     LeadSource @default(WEBSITE)
+  channel    Channel    @default(WEB)
+  fullName   String
+  email      String?
+  phone      String?
+  message    String?
+  productId  String?
+  assignedTo String?
+  status     String     @default("OPEN")
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+  product    Product?   @relation(fields: [productId], references: [id])
+  assignee   User?      @relation("LeadAssignee", fields: [assignedTo], references: [id])
+  quotes     Quote[]
+  notes      LeadNote[]
+}
+
+model LeadNote {
+  id        String   @id @default(cuid())
+  leadId    String
+  authorId  String
+  note      String
+  createdAt DateTime @default(now())
+  lead      Lead     @relation(fields: [leadId], references: [id])
+  author    User     @relation("LeadNoteAuthor", fields: [authorId], references: [id])
+}
+
+model Quote {
+  id         String      @id @default(cuid())
+  leadId     String
+  productId  String
+  insurerId  String?
+  sumInsured Decimal?    @db.Decimal(14, 2)
+  premium    Decimal?    @db.Decimal(14, 2)
+  status     QuoteStatus @default(NEW)
+  payload    Json?
+  issuedAt   DateTime?
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+  lead       Lead        @relation(fields: [leadId], references: [id])
+  product    Product     @relation(fields: [productId], references: [id])
+  insurer    Insurer?    @relation(fields: [insurerId], references: [id])
+  policy     Policy?
+  invoices   Invoice[]
+}
+
+model Policy {
+  id            String       @id @default(cuid())
+  policyNumber  String?      @unique
+  quoteId       String       @unique
+  insurerId     String
+  productId     String
+  customerName  String
+  customerEmail String?
+  customerPhone String?
+  startDate     DateTime
+  endDate       DateTime
+  premium       Decimal      @db.Decimal(14, 2)
+  status        PolicyStatus @default(PENDING_ISSUE)
+  documents     Json?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  quote         Quote        @relation(fields: [quoteId], references: [id])
+  insurer       Insurer      @relation(fields: [insurerId], references: [id])
+  product       Product      @relation(fields: [productId], references: [id])
+  renewals      Renewal[]
+  claims        Claim[]
+  invoices      Invoice[]
+}
+
+model Renewal {
+  id         String    @id @default(cuid())
+  policyId   String
+  dueDate    DateTime
+  notifiedAt DateTime?
+  renewedAt  DateTime?
+  status     String    @default("PENDING")
+  policy     Policy    @relation(fields: [policyId], references: [id])
+}
+
+model Claim {
+  id           String      @id @default(cuid())
+  policyId     String
+  status       ClaimStatus @default(OPEN)
+  incidentDate DateTime
+  description  String
+  documents    Json?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  policy       Policy      @relation(fields: [policyId], references: [id])
+}
+
+model Invoice {
+  id        String    @id @default(cuid())
+  policyId  String?
+  quoteId   String?
+  number    String    @unique
+  amount    Decimal   @db.Decimal(14, 2)
+  currency  String    @default("KES")
+  dueDate   DateTime
+  paidAt    DateTime?
+  channel   Channel   @default(WEB)
+  mpesaRef  String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  policy    Policy?   @relation(fields: [policyId], references: [id])
+  quote     Quote?    @relation(fields: [quoteId], references: [id])
+}
+
+model WebhookEvent {
+  id        String   @id @default(cuid())
+  type      String
+  payload   Json
+  processed Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String?
+  entity    String
+  entityId  String
+  action    String
+  meta      Json?
+  createdAt DateTime @default(now())
+  actor     User?    @relation("AuditLogActor", fields: [actorId], references: [id])
+}
